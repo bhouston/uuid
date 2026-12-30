@@ -3,6 +3,10 @@
 /**
  * Choose between y and z by the bits of x, take the bits that most of the three
  * have, or add the three bits
+ *
+ * @ensures s !== 0 || ((result & x) === (y & x) && (result & ~x) === (z & ~x))
+ * @ensures s !== 2 || result === ((x & y) | (x & z) | (y & z))
+ * @ensures (s !== 1 && s !== 3) || (result ^ x ^ y) === (z | 0)
  */
 function f(s: 0 | 1 | 2 | 3, x: number, y: number, z: number) {
   switch (s) {
@@ -19,6 +23,9 @@ function f(s: 0 | 1 | 2 | 3, x: number, y: number, z: number) {
 
 /**
  * Rotate a 32-bit number to the left. The other rotation undoes it.
+ *
+ * @requires Number.isInteger(n) && 1 <= n && n <= 31
+ * @ensures ((result >>> n) | (result << (32 - n))) === (x | 0)
  */
 function ROTL(x: number, n: number) {
   return (x << n) | (x >>> (32 - n));
@@ -27,6 +34,10 @@ function ROTL(x: number, n: number) {
 /**
  * Get the number of 64-byte blocks for a message of this length, which includes
  * the byte 0x80. The last 8 bytes hold the length.
+ *
+ * @numeric int
+ * @requires 1 <= length && length <= 4294967296
+ * @ensures result * 64 >= length + 8 && (result - 1) * 64 < length + 8
  */
 function getBlockCount(length: number): number {
   return Math.ceil((length + 8) / 64);
@@ -34,6 +45,11 @@ function getBlockCount(length: number): number {
 
 /**
  * Get the high and the low 32 bits of the length in bits
+ *
+ * @numeric int
+ * @requires 0 <= length && length <= 4294967296
+ * @ensures result[0] * 4294967296 + result[1] === length * 8
+ * @ensures 0 <= result[0] && 0 <= result[1] && result[1] <= 4294967295
  */
 function getBitLength(length: number): readonly [number, number] {
   return [Math.floor((length * 8) / 0x100000000), (length * 8) >>> 0];

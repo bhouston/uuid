@@ -69,6 +69,12 @@ export function updateV7State(state: V7State, now: number, rnds: Uint8Array) {
 /**
  * Get the next time and sequence number within the same millisecond.  Together
  * they always increase, which keeps the UUIDs in order.
+ *
+ * @numeric int
+ * @requires 0 <= msecs && msecs < 281474976710655
+ * @requires -2147483648 <= seq && seq <= 4294967295
+ * @ensures result[0] > msecs || (result[0] === msecs && (result[1] >>> 0) > (seq >>> 0))
+ * @ensures result[0] === msecs || (result[0] === msecs + 1 && result[1] === 0)
  */
 function bumpV7State(msecs: number, seq: number): readonly [number, number] {
   // Bump sequence counter w/ 32-bit rollover
@@ -83,6 +89,13 @@ function bumpV7State(msecs: number, seq: number): readonly [number, number] {
 /**
  * Split the 32 bits of the sequence number into the parts of 4, 8, 6, 8 and 6
  * bits that a v7 UUID stores
+ *
+ * @numeric int
+ * @requires -2147483648 <= seq && seq <= 4294967295
+ * @ensures result[0] * 268435456 + result[1] * 1048576 + result[2] * 16384 + result[3] * 64 + result[4] === (seq >>> 0)
+ * @ensures 0 <= result[0] && result[0] < 16 && 0 <= result[1] && result[1] < 256
+ * @ensures 0 <= result[2] && result[2] < 64 && 0 <= result[3] && result[3] < 256
+ * @ensures 0 <= result[4] && result[4] < 64
  */
 function splitSequence(
   seq: number,
@@ -160,6 +173,12 @@ function v7Bytes(
 /**
  * Get a random sequence number.  Its highest bit is 0, which leaves room to
  * count up within a millisecond.
+ *
+ * @numeric int
+ * @requires rnds.length >= 16
+ * @ensures 0 <= result && result < 2147483648
+ * @ensures (result & 255) === rnds[9] && ((result >>> 8) & 255) === rnds[8]
+ * @ensures ((result >>> 16) & 255) === rnds[7] && (result >>> 24) === (rnds[6] & 127)
  */
 function v7Sequence(rnds: Uint8Array) {
   return ((rnds[6] & 0x7f) << 24) | (rnds[7] << 16) | (rnds[8] << 8) | rnds[9];

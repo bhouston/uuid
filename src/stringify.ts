@@ -2,6 +2,11 @@ import validate from './validate.js';
 
 /**
  * Convert a byte to two lower-case hexadecimal digits
+ *
+ * @numeric int
+ * @requires 0 <= byte && byte < 256
+ * @ensures result.length === 2
+ * @ensures '0123456789abcdef'.includes(result.charAt(0)) && '0123456789abcdef'.includes(result.charAt(1))
  */
 function toHex(byte: number): string {
   // Note: A missing byte gives text that is not hexadecimal, so that
@@ -14,6 +19,10 @@ function toHex(byte: number): string {
 /**
  * Convert array of 16 byte values to UUID string format of the form:
  * XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
+ *
+ * @numeric int
+ * @requires 0 <= offset && offset <= arr.length - 16
+ * @ensures result === result.toLowerCase()
  */
 export function unsafeStringify(arr: Uint8Array, offset = 0): string {
   // Note: Be careful editing this code!  It's been tuned for performance
@@ -42,6 +51,7 @@ export function unsafeStringify(arr: Uint8Array, offset = 0): string {
     toHex(arr[offset + 13]) +
     toHex(arr[offset + 14]) +
     toHex(arr[offset + 15]);
+  /** @assert uuid.length === 36 */
   return uuid.toLowerCase();
 }
 

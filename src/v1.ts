@@ -128,6 +128,12 @@ export function updateV1State(state: V1State, now: number, rnds: Uint8Array) {
 /**
  * Get the 100-nanosecond offset of the next UUID.  Its time is later than the
  * one before, or it needs a new node and clock sequence.
+ *
+ * @requires Number.isInteger(now) && -12219292800000 <= now && now <= 8640000000000000
+ * @requires msecs === -Infinity || Number.isInteger(msecs)
+ * @requires Number.isInteger(nsecs) && 0 <= nsecs && nsecs <= 9999
+ * @ensures 0 <= result.nsecs && result.nsecs <= 9999
+ * @ensures result.isNewNode || now > msecs || (now === msecs && result.nsecs > nsecs)
  */
 function nextV1Time(
   msecs: number,
@@ -161,6 +167,11 @@ function nextV1Time(
 
 /**
  * Get a random clock sequence of 14 bits
+ *
+ * @numeric int
+ * @requires rnds.length >= 16
+ * @ensures 0 <= result && result <= 0x3fff
+ * @ensures (result & 255) === rnds[9] && (result >>> 8) === (rnds[8] & 63)
  */
 function getClockSeq(rnds: Uint8Array): number {
   return ((rnds[8] << 8) | rnds[9]) & 0x3fff;
@@ -174,6 +185,11 @@ function getClockSeq(rnds: Uint8Array): number {
  * half.  `msecs` is split at bit 28, because `0x10000000 * 10000` is exactly
  * `625 * 0x100000000`: its high bits then contribute only to the high half of
  * the timestamp, and its low bits only to the low half.
+ *
+ * @numeric int
+ * @requires 0 <= msecs && msecs < 115292150460684
+ * @ensures result[0] * 268435456 + result[1] === msecs
+ * @ensures 0 <= result[0] && result[0] < 429497 && 0 <= result[1] && result[1] < 268435456
  */
 function splitMsecs(msecs: number): readonly [number, number] {
   return [Math.trunc(msecs / 0x10000000) | 0, msecs & 0xfffffff];
@@ -182,6 +198,10 @@ function splitMsecs(msecs: number): readonly [number, number] {
 /**
  * Get the low 32 bits of the timestamp.  The bits of `msecs` above `low` do not
  * change them.
+ *
+ * @numeric int
+ * @requires 0 <= low && low < 268435456 && 0 <= nsecs && nsecs <= 9999
+ * @ensures 0 <= result && result < 4294967296 && (low * 10000 + nsecs - result) % 4294967296 === 0
  */
 function getTimeLow(low: number, nsecs: number): number {
   return (low * 10000 + nsecs) >>> 0;
@@ -190,6 +210,11 @@ function getTimeLow(low: number, nsecs: number): number {
 /**
  * Get the bits above the low 32 of `low * 10000 + nsecs`.  Adding `nsecs` may
  * have carried out of the low half.
+ *
+ * @numeric int
+ * @requires 0 <= t && t < 2684354570000
+ * @ensures result * 4294967296 <= t && t < (result + 1) * 4294967296
+ * @ensures 0 <= result && result < 626
  */
 function getCarry(t: number): number {
   return Math.trunc(t / 0x100000000) | 0;
@@ -197,10 +222,17 @@ function getCarry(t: number): number {
 
 /**
  * Get the high 28 bits of the timestamp
+ *
+ * @numeric int
+ * @requires 0 <= high && high < 429497 && 0 <= low && low < 268435456
+ * @requires 0 <= nsecs && nsecs <= 9999
+ * @requires high * 268435456 + low < 115292150460684
+ * @ensures BigInt(result) === (BigInt(high * 268435456 + low) * 10000n + BigInt(nsecs)) / 4294967296n
  */
 function getTimeHigh(high: number, low: number, nsecs: number): number {
   const carry = getCarry(low * 10000 + nsecs);
   const sum = high * 625 + carry;
+  /** @assert sum < 268435456 */
   return sum & 0xfffffff;
 }
 
