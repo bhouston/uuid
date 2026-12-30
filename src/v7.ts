@@ -1,3 +1,4 @@
+import { getByte, setVariant, setVersion } from './bytes.js';
 import rng from './rng.js';
 import { unsafeStringify } from './stringify.js';
 import type { UUIDTypes, Version7Options } from './types.js';
@@ -59,18 +60,40 @@ export function updateV7State(state: V7State, now: number, rnds: Uint8Array) {
     state.seq = v7Sequence(rnds);
     state.msecs = now;
   } else {
-    // Bump sequence counter w/ 32-bit rollover
-    state.seq = (state.seq + 1) | 0;
-
-    // In case of rollover, bump timestamp to preserve monotonicity. This is
-    // allowed by the RFC and should self-correct as the system clock catches
-    // up. See https://www.rfc-editor.org/rfc/rfc9562.html#section-6.2-9.4
-    if (state.seq === 0) {
-      state.msecs++;
-    }
+    [state.msecs, state.seq] = bumpV7State(state.msecs, state.seq);
   }
 
   return state;
+}
+
+/**
+ * Get the next time and sequence number within the same millisecond.  Together
+ * they always increase, which keeps the UUIDs in order.
+ */
+function bumpV7State(msecs: number, seq: number): readonly [number, number] {
+  // Bump sequence counter w/ 32-bit rollover
+  const next = (seq + 1) | 0;
+
+  // In case of rollover, bump timestamp to preserve monotonicity. This is
+  // allowed by the RFC and should self-correct as the system clock catches
+  // up. See https://www.rfc-editor.org/rfc/rfc9562.html#section-6.2-9.4
+  return [next === 0 ? msecs + 1 : msecs, next];
+}
+
+/**
+ * Split the 32 bits of the sequence number into the parts of 4, 8, 6, 8 and 6
+ * bits that a v7 UUID stores
+ */
+function splitSequence(
+  seq: number,
+): readonly [number, number, number, number, number] {
+  return [
+    (seq >>> 28) & 0x0f,
+    (seq >>> 20) & 0xff,
+    (seq >>> 14) & 0x3f,
+    (seq >>> 6) & 0xff,
+    seq & 0x3f,
+  ];
 }
 
 function v7Bytes(
@@ -100,27 +123,29 @@ function v7Bytes(
   seq ??= v7Sequence(rnds);
 
   // byte 0-5: timestamp (48 bits)
-  buf[offset++] = (msecs / 0x10000000000) & 0xff;
-  buf[offset++] = (msecs / 0x100000000) & 0xff;
-  buf[offset++] = (msecs / 0x1000000) & 0xff;
-  buf[offset++] = (msecs / 0x10000) & 0xff;
-  buf[offset++] = (msecs / 0x100) & 0xff;
-  buf[offset++] = msecs & 0xff;
+  buf[offset++] = getByte(msecs, 0x10000000000);
+  buf[offset++] = getByte(msecs, 0x100000000);
+  buf[offset++] = getByte(msecs, 0x1000000);
+  buf[offset++] = getByte(msecs, 0x10000);
+  buf[offset++] = getByte(msecs, 0x100);
+  buf[offset++] = getByte(msecs, 1);
+
+  const [seq28, seq20, seq14, seq6, seq0] = splitSequence(seq);
 
   // byte 6: `version` (4 bits) | sequence bits 28-31 (4 bits)
-  buf[offset++] = 0x70 | ((seq >>> 28) & 0x0f);
+  buf[offset++] = setVersion(seq28, 0x70);
 
   // byte 7: sequence bits 20-27 (8 bits)
-  buf[offset++] = (seq >>> 20) & 0xff;
+  buf[offset++] = seq20;
 
   // byte 8: `variant` (2 bits) | sequence bits 14-19 (6 bits)
-  buf[offset++] = 0x80 | ((seq >>> 14) & 0x3f);
+  buf[offset++] = setVariant(seq14);
 
   // byte 9: sequence bits 6-13 (8 bits)
-  buf[offset++] = (seq >>> 6) & 0xff;
+  buf[offset++] = seq6;
 
   // byte 10: sequence bits 0-5 (6 bits) | random (2 bits)
-  buf[offset++] = ((seq << 2) & 0xff) | (rnds[10] & 0x03);
+  buf[offset++] = (seq0 << 2) | (rnds[10] & 0x03);
 
   // bytes 11-15: random (40 bits)
   buf[offset++] = rnds[11];
@@ -132,6 +157,10 @@ function v7Bytes(
   return buf;
 }
 
+/**
+ * Get a random sequence number.  Its highest bit is 0, which leaves room to
+ * count up within a millisecond.
+ */
 function v7Sequence(rnds: Uint8Array) {
   return ((rnds[6] & 0x7f) << 24) | (rnds[7] << 16) | (rnds[8] << 8) | rnds[9];
 }

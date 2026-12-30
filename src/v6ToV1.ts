@@ -1,3 +1,4 @@
+import { joinHalves, setVersion } from './bytes.js';
 import parse from './parse.js';
 import { unsafeStringify } from './stringify.js';
 import type { UUIDTypes } from './types.js';
@@ -22,16 +23,16 @@ export default function v6ToV1(uuid: UUIDTypes): UUIDTypes {
 // Do the field transformation needed for v6 -> v1
 function _v6ToV1(v6Bytes: Uint8Array) {
   return Uint8Array.of(
-    ((v6Bytes[3] & 0x0f) << 4) | ((v6Bytes[4] >> 4) & 0x0f),
-    ((v6Bytes[4] & 0x0f) << 4) | ((v6Bytes[5] & 0xf0) >> 4),
+    joinHalves(v6Bytes[3], v6Bytes[4]),
+    joinHalves(v6Bytes[4], v6Bytes[5]),
     ((v6Bytes[5] & 0x0f) << 4) | (v6Bytes[6] & 0x0f),
     v6Bytes[7],
 
-    ((v6Bytes[1] & 0x0f) << 4) | ((v6Bytes[2] & 0xf0) >> 4),
-    ((v6Bytes[2] & 0x0f) << 4) | ((v6Bytes[3] & 0xf0) >> 4),
+    joinHalves(v6Bytes[1], v6Bytes[2]),
+    joinHalves(v6Bytes[2], v6Bytes[3]),
 
-    0x10 | ((v6Bytes[0] & 0xf0) >> 4),
-    ((v6Bytes[0] & 0x0f) << 4) | ((v6Bytes[1] & 0xf0) >> 4),
+    setVersion(v6Bytes[0] >> 4, 0x10),
+    joinHalves(v6Bytes[0], v6Bytes[1]),
 
     v6Bytes[8],
     v6Bytes[9],

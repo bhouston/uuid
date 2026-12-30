@@ -1,3 +1,4 @@
+import { getByte, setVersion } from './bytes.js';
 import rng from './rng.js';
 import { unsafeStringify } from './stringify.js';
 import type { UUIDTypes, Version1Options } from './types.js';
@@ -95,27 +96,9 @@ export function updateV1State(state: V1State, now: number, rnds: Uint8Array) {
   state.nsecs ??= 0;
 
   // Update timestamp
-  if (now === state.msecs) {
-    // Same msec-interval = simulate higher clock resolution by bumping `nsecs`
-    // https://www.rfc-editor.org/rfc/rfc9562.html#section-6.1-2.6
-    state.nsecs++;
-
-    // Check for `nsecs` overflow (nsecs is capped at 10K intervals / msec)
-    if (state.nsecs >= 10000) {
-      // Prior to uuid@11 this would throw an error, however the RFCs allow for
-      // changing the node in this case.  This slightly breaks monotonicity at
-      // msec granularity, but that's not a significant concern.
-      // https://www.rfc-editor.org/rfc/rfc9562.html#section-6.1-2.16
-      state.node = undefined;
-      state.nsecs = 0;
-    }
-  } else if (now > state.msecs) {
-    // Reset nsec counter when clock advances to a new msec interval
-    state.nsecs = 0;
-  } else if (now < state.msecs) {
-    // Handle clock regression
-    // https://www.rfc-editor.org/rfc/rfc9562.html#section-6.1-2.7
-    //
+  const time = nextV1Time(state.msecs, state.nsecs, now);
+  state.nsecs = time.nsecs;
+  if (time.isNewNode) {
     // Note: Unsetting node here causes both it and clockseq to be randomized,
     // below.
     state.node = undefined;
@@ -134,12 +117,91 @@ export function updateV1State(state: V1State, now: number, rnds: Uint8Array) {
 
     // Clock sequence must be randomized
     // https://www.rfc-editor.org/rfc/rfc9562.html#section-5.1-8
-    state.clockseq = ((rnds[8] << 8) | rnds[9]) & 0x3fff;
+    state.clockseq = getClockSeq(rnds);
   }
 
   state.msecs = now;
 
   return state;
+}
+
+/**
+ * Get the 100-nanosecond offset of the next UUID.  Its time is later than the
+ * one before, or it needs a new node and clock sequence.
+ */
+function nextV1Time(
+  msecs: number,
+  nsecs: number,
+  now: number,
+): { readonly nsecs: number; readonly isNewNode: boolean } {
+  if (now === msecs) {
+    // Same msec-interval = simulate higher clock resolution by bumping `nsecs`
+    // https://www.rfc-editor.org/rfc/rfc9562.html#section-6.1-2.6
+    //
+    // Check for `nsecs` overflow (nsecs is capped at 10K intervals / msec)
+    if (nsecs + 1 >= 10000) {
+      // Prior to uuid@11 this would throw an error, however the RFCs allow for
+      // changing the node in this case.  This slightly breaks monotonicity at
+      // msec granularity, but that's not a significant concern.
+      // https://www.rfc-editor.org/rfc/rfc9562.html#section-6.1-2.16
+      return { nsecs: 0, isNewNode: true };
+    }
+    return { nsecs: nsecs + 1, isNewNode: false };
+  }
+
+  if (now > msecs) {
+    // Reset nsec counter when clock advances to a new msec interval
+    return { nsecs: 0, isNewNode: false };
+  }
+
+  // Handle clock regression
+  // https://www.rfc-editor.org/rfc/rfc9562.html#section-6.1-2.7
+  return { nsecs, isNewNode: true };
+}
+
+/**
+ * Get a random clock sequence of 14 bits
+ */
+function getClockSeq(rnds: Uint8Array): number {
+  return ((rnds[8] << 8) | rnds[9]) & 0x3fff;
+}
+
+/**
+ * Split the milliseconds since the Gregorian epoch at bit 28
+ *
+ * The timestamp is `msecs * 10000 + nsecs`, which needs more precision than a
+ * JS number has, so it is computed as a 32-bit low half and a 28-bit high
+ * half.  `msecs` is split at bit 28, because `0x10000000 * 10000` is exactly
+ * `625 * 0x100000000`: its high bits then contribute only to the high half of
+ * the timestamp, and its low bits only to the low half.
+ */
+function splitMsecs(msecs: number): readonly [number, number] {
+  return [Math.trunc(msecs / 0x10000000) | 0, msecs & 0xfffffff];
+}
+
+/**
+ * Get the low 32 bits of the timestamp.  The bits of `msecs` above `low` do not
+ * change them.
+ */
+function getTimeLow(low: number, nsecs: number): number {
+  return (low * 10000 + nsecs) >>> 0;
+}
+
+/**
+ * Get the bits above the low 32 of `low * 10000 + nsecs`.  Adding `nsecs` may
+ * have carried out of the low half.
+ */
+function getCarry(t: number): number {
+  return Math.trunc(t / 0x100000000) | 0;
+}
+
+/**
+ * Get the high 28 bits of the timestamp
+ */
+function getTimeHigh(high: number, low: number, nsecs: number): number {
+  const carry = getCarry(low * 10000 + nsecs);
+  const sum = high * 625 + carry;
+  return sum & 0xfffffff;
 }
 
 function v1Bytes(
@@ -169,7 +231,7 @@ function v1Bytes(
 
   msecs ??= Date.now();
   nsecs ??= 0;
-  clockseq ??= ((rnds[8] << 8) | rnds[9]) & 0x3fff;
+  clockseq ??= getClockSeq(rnds);
   if (node == null) {
     node = rnds.slice(10, 16);
 
@@ -182,30 +244,23 @@ function v1Bytes(
   // https://www.rfc-editor.org/rfc/rfc9562.html#section-5.1-1
   msecs += 12219292800000;
 
-  // The timestamp is `msecs * 10000 + nsecs`, which needs more precision than a
-  // JS number has, so it is computed as a 32-bit low half and a 28-bit high
-  // half.  `msecs` is split at bit 28, because `0x10000000 * 10000` is exactly
-  // `625 * 0x100000000`: its high bits then contribute only to the high half of
-  // the timestamp, and its low bits only to the low half.
-  const t = (msecs & 0xfffffff) * 10000 + nsecs;
+  const [high, low] = splitMsecs(msecs);
 
   // `time_low`
-  const tl = t >>> 0;
-  buf[offset++] = (tl >>> 24) & 0xff;
-  buf[offset++] = (tl >>> 16) & 0xff;
-  buf[offset++] = (tl >>> 8) & 0xff;
-  buf[offset++] = tl & 0xff;
+  const tl = getTimeLow(low, nsecs);
+  buf[offset++] = getByte(tl, 0x1000000);
+  buf[offset++] = getByte(tl, 0x10000);
+  buf[offset++] = getByte(tl, 0x100);
+  buf[offset++] = getByte(tl, 1);
 
-  // `time_mid`.  Note that adding `nsecs`, above, may have carried out of
-  // `time_low`, so `t`'s own high bits have to be folded in here.
-  const tmh =
-    (((msecs / 0x10000000) | 0) * 625 + ((t / 0x100000000) | 0)) & 0xfffffff;
-  buf[offset++] = (tmh >>> 8) & 0xff;
-  buf[offset++] = tmh & 0xff;
+  // `time_mid`
+  const tmh = getTimeHigh(high, low, nsecs);
+  buf[offset++] = getByte(tmh, 0x100);
+  buf[offset++] = getByte(tmh, 1);
 
   // `time_high_and_version`
-  buf[offset++] = ((tmh >>> 24) & 0xf) | 0x10; // include version
-  buf[offset++] = (tmh >>> 16) & 0xff;
+  buf[offset++] = setVersion(getByte(tmh, 0x1000000), 0x10); // include version
+  buf[offset++] = getByte(tmh, 0x10000);
 
   // `clock_seq_hi_and_reserved` | variant
   buf[offset++] = (clockseq >>> 8) | 0x80;

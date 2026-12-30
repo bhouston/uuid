@@ -1,5 +1,9 @@
 // Adapted from Chris Veness' SHA1 code at
 // http://www.movable-type.co.uk/scripts/sha1.html
+/**
+ * Choose between y and z by the bits of x, take the bits that most of the three
+ * have, or add the three bits
+ */
 function f(s: 0 | 1 | 2 | 3, x: number, y: number, z: number) {
   switch (s) {
     case 0:
@@ -13,8 +17,26 @@ function f(s: 0 | 1 | 2 | 3, x: number, y: number, z: number) {
   }
 }
 
+/**
+ * Rotate a 32-bit number to the left. The other rotation undoes it.
+ */
 function ROTL(x: number, n: number) {
   return (x << n) | (x >>> (32 - n));
+}
+
+/**
+ * Get the number of 64-byte blocks for a message of this length, which includes
+ * the byte 0x80. The last 8 bytes hold the length.
+ */
+function getBlockCount(length: number): number {
+  return Math.ceil((length + 8) / 64);
+}
+
+/**
+ * Get the high and the low 32 bits of the length in bits
+ */
+function getBitLength(length: number): readonly [number, number] {
+  return [Math.floor((length * 8) / 0x100000000), (length * 8) >>> 0];
 }
 
 function sha1(bytes: Uint8Array): Uint8Array {
@@ -26,8 +48,7 @@ function sha1(bytes: Uint8Array): Uint8Array {
   newBytes[bytes.length] = 0x80;
   bytes = newBytes;
 
-  const l = bytes.length / 4 + 2;
-  const N = Math.ceil(l / 16);
+  const N = getBlockCount(bytes.length);
   const M: Uint32Array[] = new Array(N);
 
   for (let i = 0; i < N; ++i) {
@@ -44,9 +65,9 @@ function sha1(bytes: Uint8Array): Uint8Array {
     M[i] = arr;
   }
 
-  M[N - 1][14] = ((bytes.length - 1) * 8) / 2 ** 32;
-  M[N - 1][14] = Math.floor(M[N - 1][14]);
-  M[N - 1][15] = ((bytes.length - 1) * 8) & 0xffffffff;
+  const [highBits, lowBits] = getBitLength(bytes.length - 1);
+  M[N - 1][14] = highBits;
+  M[N - 1][15] = lowBits;
 
   for (let i = 0; i < N; ++i) {
     const W = new Uint32Array(80);

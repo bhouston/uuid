@@ -1,3 +1,4 @@
+import { setVariant, setVersion } from './bytes.js';
 import parse from './parse.js';
 import { unsafeStringify } from './stringify.js';
 import type { UUIDTypes } from './types.js';
@@ -35,13 +36,13 @@ export default function v35<TBuf extends Uint8Array = Uint8Array>(
   // Compute hash of namespace and value, Per 4.3
   // Future: Use spread syntax when supported on all platforms, e.g. `bytes =
   // hashfunc([...namespace, ... value])`
-  let bytes = new Uint8Array(16 + valueBytes.length);
+  let bytes: Uint8Array = new Uint8Array(16 + valueBytes.length);
   bytes.set(namespaceBytes);
   bytes.set(valueBytes, namespaceBytes.length);
   bytes = hash(bytes);
 
-  bytes[6] = (bytes[6] & 0x0f) | version;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  bytes[6] = setVersion(bytes[6], version);
+  bytes[8] = setVariant(bytes[8]);
 
   if (buf) {
     offset ??= 0;
