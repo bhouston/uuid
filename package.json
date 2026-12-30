@@ -56,7 +56,8 @@
     "release-please": "17.11.2",
     "runmd": "2.1.1",
     "standard-version": "9.5.0",
-    "typescript": "5.4.3"
+    "typescript": "5.4.3",
+    "verifyscript": "0.0.22"
   },
   "optionalDevDependencies": {
     "@wdio/browserstack-service": "9.27.0",
@@ -95,7 +96,8 @@
     "test:browser": "wdio run ./wdio.conf.js",
     "test:node": "npm-run-all --parallel examples:node:**",
     "test:watch": "node --test --enable-source-maps --watch dist-node/test/*.js",
-    "test": "node --test --enable-source-maps dist-node/test/*.js"
+    "test": "node --test --enable-source-maps dist-node/test/*.js",
+    "verify": "vsc check -p verifyscript.tsconfig.json"
   },
   "repository": {
     "type": "git",

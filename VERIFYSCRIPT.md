@@ -3,8 +3,8 @@
 The JSDoc comments on 31 functions in `src` contain contracts: `@requires` states what a function needs, and `@ensures` states what it guarantees. [VerifyScript](https://verifyscript.org) proves them for all inputs that meet the `@requires` clauses.
 
 ```sh
-npm ci --ignore-scripts
-npx verifyscript@0.0.22 check -p verifyscript.tsconfig.json
+npm ci
+npm run verify
 ```
 
 The expected result is 31 verified functions and no diagnostics. The check takes several minutes.
