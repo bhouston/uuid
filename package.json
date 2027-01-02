@@ -57,7 +57,7 @@
     "runmd": "2.1.1",
     "standard-version": "9.5.0",
     "typescript": "5.4.3",
-    "verifyscript": "0.0.22"
+    "verifyscript": "0.0.26"
   },
   "optionalDevDependencies": {
     "@wdio/browserstack-service": "9.27.0",
