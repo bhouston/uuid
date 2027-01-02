@@ -42,10 +42,31 @@ function uint32ToUint8(input: Uint32Array) {
 }
 
 /**
- * Calculate output length with padding and bit length
+ * Calculate output length with padding and bit length.  With the high word of
+ * the length, which is always 0 and left out, the words fill the fewest blocks
+ * that hold the message, one bit of padding and the length.
+ *
+ * The limit of 2 ** 31 bits is a limit of `getPaddingIndex()`.
+ *
+ * @numeric int
+ * @requires 0 <= inputLength8 && inputLength8 < 2147483648 && inputLength8 % 8 === 0
+ * @ensures (result + 1) % 16 === 0
+ * @ensures (result + 1) * 32 >= inputLength8 + 65 && (result + 1) * 32 < inputLength8 + 577
  */
 function getOutputLength(inputLength8: number) {
-  return (((inputLength8 + 64) >>> 9) << 4) + 14 + 1;
+  return ((inputLength8 + 64) >>> 9) * 16 + 14 + 1;
+}
+
+/**
+ * Get the index of the word that holds the first bit after the message.  For
+ * 2 ** 31 bits and more, the shift gives a wrong or negative index.
+ *
+ * @numeric int
+ * @requires 0 <= len && len < 2147483648
+ * @ensures result * 32 <= len && len < (result + 1) * 32
+ */
+function getPaddingIndex(len: number) {
+  return len >> 5;
 }
 
 /*
@@ -55,7 +76,7 @@ function wordsToMd5(x: Uint32Array, len: number) {
   /* append padding */
   const xpad = new Uint32Array(getOutputLength(len)).fill(0);
   xpad.set(x);
-  xpad[len >> 5] |= 0x80 << (len % 32);
+  xpad[getPaddingIndex(len)] |= 0x80 << (len % 32);
   xpad[xpad.length - 1] = len;
   x = xpad;
 
@@ -162,9 +183,14 @@ function uint8ToUint32(input: Uint8Array) {
   return output;
 }
 
-/*
+/**
  * Add integers, wrapping at 2^32. This uses 16-bit operations internally
  * to work around bugs in some JS interpreters.
+ *
+ * @numeric int
+ * @requires -4294967296 <= x && x <= 4294967295
+ * @requires -4294967296 <= y && y <= 4294967295
+ * @ensures result === ((x + y) | 0)
  */
 function safeAdd(x: number, y: number) {
   const lsw = (x & 0xffff) + (y & 0xffff);
@@ -172,15 +198,32 @@ function safeAdd(x: number, y: number) {
   return (msw << 16) | (lsw & 0xffff);
 }
 
-/*
- * Bitwise rotate a 32-bit number to the left.
+/**
+ * Bitwise rotate a 32-bit number to the left. The other rotation undoes it.
+ *
+ * @numeric int
+ * @requires 1 <= cnt && cnt <= 31
+ * @ensures -2147483648 <= result && result <= 2147483647
+ * @ensures ((result >>> cnt) | (result << (32 - cnt))) === (num | 0)
  */
 function bitRotateLeft(num: number, cnt: number) {
   return (num << cnt) | (num >>> (32 - cnt));
 }
 
-/*
- * These functions implement the four basic operations the algorithm uses.
+/**
+ * These functions implement the four basic operations the algorithm uses.  Each
+ * adds up its inputs, rotates the sum by s and adds b.  The contracts undo the
+ * last two steps and compare with the sum in RFC 1321.
+ *
+ * @numeric int
+ * @requires 1 <= s && s <= 31
+ * @requires -4294967296 <= q && q <= 4294967295
+ * @requires -4294967296 <= a && a <= 4294967295
+ * @requires -4294967296 <= b && b <= 4294967295
+ * @requires -4294967296 <= x && x <= 4294967295
+ * @requires -4294967296 <= t && t <= 4294967295
+ * @ensures -2147483648 <= result && result <= 2147483647
+ * @ensures ((((result - b) | 0) >>> s) | (((result - b) | 0) << (32 - s))) === ((a + q + x + t) | 0)
  */
 function md5cmn(
   q: number,
@@ -190,9 +233,29 @@ function md5cmn(
   s: number,
   t: number,
 ) {
-  return safeAdd(bitRotateLeft(safeAdd(safeAdd(a, q), safeAdd(x, t)), s), b);
+  const sum = safeAdd(safeAdd(a, q), safeAdd(x, t));
+  /** @assert sum === ((a + q + x + t) | 0) */
+  const rotated = bitRotateLeft(sum, s);
+  /** @assert ((rotated >>> s) | (rotated << (32 - s))) === sum */
+  const next = safeAdd(rotated, b);
+  /** @assert ((next - b) | 0) === rotated */
+  return next;
 }
 
+/**
+ * Take c where b has a 1, and d elsewhere
+ *
+ * @numeric int
+ * @requires 1 <= s && s <= 31
+ * @requires -4294967296 <= a && a <= 4294967295
+ * @requires -4294967296 <= b && b <= 4294967295
+ * @requires -4294967296 <= c && c <= 4294967295
+ * @requires -4294967296 <= d && d <= 4294967295
+ * @requires -4294967296 <= x && x <= 4294967295
+ * @requires -4294967296 <= t && t <= 4294967295
+ * @ensures -2147483648 <= result && result <= 2147483647
+ * @ensures ((((result - b) | 0) >>> s) | (((result - b) | 0) << (32 - s))) === ((a + x + t + (d ^ (b & (c ^ d)))) | 0)
+ */
 function md5ff(
   a: number,
   b: number,
@@ -202,9 +265,25 @@ function md5ff(
   s: number,
   t: number,
 ) {
-  return md5cmn((b & c) | (~b & d), a, b, x, s, t);
+  const q = (b & c) | (~b & d);
+  /** @assert q === (d ^ (b & (c ^ d))) */
+  return md5cmn(q, a, b, x, s, t);
 }
 
+/**
+ * Take b where d has a 1, and c elsewhere
+ *
+ * @numeric int
+ * @requires 1 <= s && s <= 31
+ * @requires -4294967296 <= a && a <= 4294967295
+ * @requires -4294967296 <= b && b <= 4294967295
+ * @requires -4294967296 <= c && c <= 4294967295
+ * @requires -4294967296 <= d && d <= 4294967295
+ * @requires -4294967296 <= x && x <= 4294967295
+ * @requires -4294967296 <= t && t <= 4294967295
+ * @ensures -2147483648 <= result && result <= 2147483647
+ * @ensures ((((result - b) | 0) >>> s) | (((result - b) | 0) << (32 - s))) === ((a + x + t + (c ^ (d & (b ^ c)))) | 0)
+ */
 function md5gg(
   a: number,
   b: number,
@@ -214,9 +293,25 @@ function md5gg(
   s: number,
   t: number,
 ) {
-  return md5cmn((b & d) | (c & ~d), a, b, x, s, t);
+  const q = (b & d) | (c & ~d);
+  /** @assert q === (c ^ (d & (b ^ c))) */
+  return md5cmn(q, a, b, x, s, t);
 }
 
+/**
+ * Add the bits of b, c and d
+ *
+ * @numeric int
+ * @requires 1 <= s && s <= 31
+ * @requires -4294967296 <= a && a <= 4294967295
+ * @requires -4294967296 <= b && b <= 4294967295
+ * @requires -4294967296 <= c && c <= 4294967295
+ * @requires -4294967296 <= d && d <= 4294967295
+ * @requires -4294967296 <= x && x <= 4294967295
+ * @requires -4294967296 <= t && t <= 4294967295
+ * @ensures -2147483648 <= result && result <= 2147483647
+ * @ensures ((((result - b) | 0) >>> s) | (((result - b) | 0) << (32 - s))) === ((a + x + t + (d ^ c ^ b)) | 0)
+ */
 function md5hh(
   a: number,
   b: number,
@@ -226,9 +321,25 @@ function md5hh(
   s: number,
   t: number,
 ) {
-  return md5cmn(b ^ c ^ d, a, b, x, s, t);
+  const q = b ^ c ^ d;
+  /** @assert q === (d ^ c ^ b) */
+  return md5cmn(q, a, b, x, s, t);
 }
 
+/**
+ * Add c to the bits of b or not d
+ *
+ * @numeric int
+ * @requires 1 <= s && s <= 31
+ * @requires -4294967296 <= a && a <= 4294967295
+ * @requires -4294967296 <= b && b <= 4294967295
+ * @requires -4294967296 <= c && c <= 4294967295
+ * @requires -4294967296 <= d && d <= 4294967295
+ * @requires -4294967296 <= x && x <= 4294967295
+ * @requires -4294967296 <= t && t <= 4294967295
+ * @ensures -2147483648 <= result && result <= 2147483647
+ * @ensures ((((result - b) | 0) >>> s) | (((result - b) | 0) << (32 - s))) === ((a + x + t + ~(c ^ (~b & d))) | 0)
+ */
 function md5ii(
   a: number,
   b: number,
@@ -238,7 +349,9 @@ function md5ii(
   s: number,
   t: number,
 ) {
-  return md5cmn(c ^ (b | ~d), a, b, x, s, t);
+  const q = c ^ (b | ~d);
+  /** @assert q === ~(c ^ (~b & d)) */
+  return md5cmn(q, a, b, x, s, t);
 }
 
 export default md5;

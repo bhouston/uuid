@@ -1,3 +1,4 @@
+import { joinHalves, setVersion } from './bytes.js';
 import parse from './parse.js';
 import { unsafeStringify } from './stringify.js';
 import type { NonSharedArrayBuffer, UUIDTypes } from './types.js';
@@ -24,15 +25,15 @@ export default function v1ToV6(
 // Do the field transformation needed for v1 -> v6
 function _v1ToV6(v1Bytes: Uint8Array): NonSharedArrayBuffer {
   return Uint8Array.of(
-    ((v1Bytes[6] & 0x0f) << 4) | ((v1Bytes[7] >> 4) & 0x0f),
-    ((v1Bytes[7] & 0x0f) << 4) | ((v1Bytes[4] & 0xf0) >> 4),
-    ((v1Bytes[4] & 0x0f) << 4) | ((v1Bytes[5] & 0xf0) >> 4),
-    ((v1Bytes[5] & 0x0f) << 4) | ((v1Bytes[0] & 0xf0) >> 4),
+    joinHalves(v1Bytes[6], v1Bytes[7]),
+    joinHalves(v1Bytes[7], v1Bytes[4]),
+    joinHalves(v1Bytes[4], v1Bytes[5]),
+    joinHalves(v1Bytes[5], v1Bytes[0]),
 
-    ((v1Bytes[0] & 0x0f) << 4) | ((v1Bytes[1] & 0xf0) >> 4),
-    ((v1Bytes[1] & 0x0f) << 4) | ((v1Bytes[2] & 0xf0) >> 4),
+    joinHalves(v1Bytes[0], v1Bytes[1]),
+    joinHalves(v1Bytes[1], v1Bytes[2]),
 
-    0x60 | (v1Bytes[2] & 0x0f),
+    setVersion(v1Bytes[2], 0x60),
     v1Bytes[3],
 
     v1Bytes[8],

@@ -1,3 +1,4 @@
+import { setVariant, setVersion } from './bytes.js';
 import rng from './rng.js';
 import { unsafeStringify } from './stringify.js';
 import type { UUIDTypes, Version4Options } from './types.js';
@@ -41,8 +42,8 @@ function _v4<TBuf extends Uint8Array = Uint8Array>(
   }
 
   // Per 4.4, set bits for version and `clock_seq_hi_and_reserved`
-  rnds[6] = (rnds[6] & 0x0f) | 0x40;
-  rnds[8] = (rnds[8] & 0x3f) | 0x80;
+  rnds[6] = setVersion(rnds[6], 0x40);
+  rnds[8] = setVariant(rnds[8]);
 
   // Copy bytes to buffer, if provided
   if (buf) {
